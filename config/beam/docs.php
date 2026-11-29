@@ -38,24 +38,24 @@ return [
         // packages it does not itself install (one host's bake is never the estate census). The
         // generic source contributor never reads this — non-installed roots are covered by their
         // catalog rows' pointers, not mounted.
-        // Ships null, not []: a non-null empty MapValues map in a $ref'd def is rejected by the host
-        // config gate (empty PHP [] encodes as a JSON array, not an object). Nullable (?array) +
-        // null validates; readers (array)-cast so null and [] are runtime-identical. See REPORT core finding.
-        'packages' => null,
+        // Ships empty []: an empty MapValues map in a $ref'd def now validates through the host config
+        // gate (beam da6e7dff admits the empty-array branch below a $def), so the plain array default
+        // holds and no nullable workaround is needed.
+        'packages' => [],
         // The registry section of the `site` nav (ruling 7): catalog clusters plus availability,
         // composed into NavProjector's gated tree by Registries\RegistryDocsNav.
         'nav' => [
             // heading => root prefixes: groups gathered under one titled heading that is not a
             // cluster (e.g. 'Tower operations' => ['conduit', 'determination', 'retrieval']).
-            'groupings' => null, // null not []: nullable empty map, rejected as [] in a $ref'd def
+            'groupings' => [], // empty map; validates through the gate below a $ref'd def (beam da6e7dff)
             // root => group key, for a root that sits outside its natural prefix
             // (e.g. 'workflow' => 'beam.workflows').
-            'place' => null, // null not []: nullable empty map, rejected as [] in a $ref'd def
+            'place' => [], // empty map; validates through the gate below a $ref'd def (beam da6e7dff)
             // public paths of projected sections copied in as the registry section's first
             // children (e.g. a host's '/beam/docs/foundations').
             'lead' => [],
             // group key => heading, for a group with no cluster page (e.g. 'beam' => 'Beam core').
-            'titles' => null, // null not []: nullable empty map, rejected as [] in a $ref'd def
+            'titles' => [], // empty map; validates through the gate below a $ref'd def (beam da6e7dff)
             // How the section is drawn (docs-feedback ticket 07): 'links', one link per root under its
             // group's heading, or 'index', one `beam-docs/registry-index` node that beam-docs draws as a
             // search box over a cluster tree. Set 'index' once this host's built client carries the

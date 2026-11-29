@@ -16,7 +16,7 @@ use Splicewire\Beam\Enums\ConfigTier;
 class RegistriesConfig extends Data
 {
     /**
-     * @param  array<string, string>|null  $packages
+     * @param  array<string, string>  $packages
      */
     public function __construct(
         #[Title('Catalog'), Description('The committed product-documentation catalog file: every family registry root with its doc pointer, regenerated only by the catalog command. Relative paths resolve against the base path.')]
@@ -30,7 +30,7 @@ class RegistriesConfig extends Data
         #[Title('Catalog packages'), Description('Extra vendor/name => install path packages for the catalog command only, merged over Composer\'s installed enumeration, so a spine host can regenerate over family packages it does not itself install. Ships empty.')]
         #[ConfigKey(ceiling: ConfigTier::Host, effect: ConfigEffect::Deploy)]
         #[MapValues('string')]
-        public ?array $packages,
+        public array $packages,
 
         #[Title('Nav'), Description('The registry section of the site nav: catalog clusters plus availability, composed into the gated nav tree.')]
         #[ConfigKey(ceiling: ConfigTier::Host, effect: ConfigEffect::Deploy)]
