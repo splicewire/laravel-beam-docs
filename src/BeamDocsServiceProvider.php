@@ -7,6 +7,8 @@ use Rushing\Popcorn\Registries\ScopesRegistrant;
 use Rushing\Surgeon\Operation\SuggestsOperations;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
+use Splicewire\Beam\Config\ConfigSectionRegistry;
+use Splicewire\Beam\Docs\Config\BeamDocsSection;
 use Splicewire\Beam\Docs\Console\ExportFrontendContractsCommand;
 use Splicewire\Beam\Docs\Console\GenerateOpenApiCommand;
 use Splicewire\Beam\Docs\Console\PublishScalarCommand;
@@ -68,6 +70,19 @@ class BeamDocsServiceProvider extends PackageServiceProvider
         ));
         $this->app->bind(SdkNameConventionAudit::class, fn () => SdkNameConventionAudit::forClientPackage());
         $this->app->register(DocsUxServiceProvider::class);
+
+        // The `beam.docs` Config Section (ADR-0245): declares this package's config vocabulary to beam-core's registry,
+        // so the host config editor knows every key, its ceiling and effect, and can schema-check a host's overrides.
+        // callAfterResolving fires only once beam binds the registry, so this package's own beam-less test harness never
+        // triggers it — the declaration is guarded for free.
+        $this->callAfterResolving(
+            ConfigSectionRegistry::class,
+            fn (ConfigSectionRegistry $registry) => $registry->section(
+                BeamDocsSection::class,
+                owner: 'splicewire/laravel-beam-docs',
+                packageFile: dirname(__DIR__).'/config/beam/docs.php',
+            ),
+        );
     }
 
     public function packageBooted(): void

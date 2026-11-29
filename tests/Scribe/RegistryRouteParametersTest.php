@@ -21,6 +21,7 @@ use Rushing\LaravelDataSchemasScribe\OpenApi\DataSchemaGenerator;
 use Schemastud\Frame\Contracts\ResourceRegistry as FrameResources;
 use Schemastud\Frame\Contracts\ResourceSummaryProvider;
 use Schemastud\Frame\Data\SummaryResponseData;
+use Schemastud\Frame\Registry\FormMode;
 use Schemastud\Frame\Registry\NavMetadata;
 use Schemastud\Frame\Registry\ResourceDefinition as FrameResourceDefinition;
 use Schemastud\Frame\Routing\ResourceRoutes;
@@ -122,7 +123,7 @@ class RegistryRouteParametersTest extends TestCase
         ));
         app(FrameResources::class)->register('plain-records', new FrameResourceDefinition(
             key: 'plain-records', model: User::class, data: RegistryRouteFilterData::class,
-            creatable: false, query: null, editData: null, policy: null, form: 'bare',
+            creatable: false, query: null, editData: null, policy: null, form: FormMode::Bare,
             nav: new NavMetadata('Plain records'), summaryProvider: null,
         ));
         $particles->loadRealmMap(['user' => ['summarized-papers', 'plain-records']]);
