@@ -61,13 +61,14 @@ class GroupStrategy extends Strategy
         $route = $endpointData->route;
         $uri = $endpointData->uri ?? '';
 
-        $group = $registry->resolveRoute(
-            $route !== null ? $this->meta->resourceKey($route) : null,
-            $uri,
-        );
+        $resourceKey = $route !== null ? $this->meta->resourceKey($route) : null;
+        $group = $resourceKey !== null ? $registry->forResource($resourceKey) : null;
+        $group ??= $registry->forUri($uri);
+        $guessed = $group === null;
+        $group ??= $registry->guessFromUri($uri);
 
-        if (! $registry->isDeclared($group)) {
-            // Rung 4 — a guess. An explicit @group outranks it.
+        if ($guessed) {
+            // Rung 4 — a guess. Its key may happen to be declared, so track the rung, not isDeclared().
             $default = config('scribe.groups.default', '');
 
             if (($endpointData->metadata->groupName ?? $default) !== $default) {
