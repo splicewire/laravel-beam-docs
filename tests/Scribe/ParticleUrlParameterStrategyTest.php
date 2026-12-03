@@ -29,14 +29,27 @@ class UrlFixtureSeller extends Model
     protected $keyType = 'int';
 }
 
+class Seller extends Model
+{
+    use HasUuids;
+
+    protected $table = 'sellers';
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
+    public function getRouteKeyName(): string
+    {
+        return 'slug';
+    }
+}
+
 /**
- * api-surface-coherence ticket 26 (deciding ticket 08 §3–§4) — a path parameter documents its type,
- * example and description off the resource the segment names.
- *
- * The assertions that matter are the three the build argued from: the resolving column is the
- * DECLARED `routeKey` falling back to the primary key (never `getRouteKeyName()`, which a particle
- * mount does not consult), examples are DERIVED so they are stable across regenerations, and a miss
- * defers rather than answers.
+ * api-surface-coherence ticket 26 (deciding ticket 08 §3–§4) — ordinary particle parameters use
+ * their declared resource route key, falling back to the primary key. A relative parent is the
+ * deliberate exception: Laravel's `Router::model()` uses `getRouteKeyName()` for that binding.
+ * Examples are derived so they stay stable across regenerations, and an unresolved parameter defers.
  */
 class ParticleUrlParameterStrategyTest extends TestCase
 {
@@ -58,7 +71,7 @@ class ParticleUrlParameterStrategyTest extends TestCase
         ));
     }
 
-    private function endpoint(string $uri, bool $stamped = true, array $wheres = []): ExtractedEndpointData
+    private function endpoint(string $uri, bool $stamped = true, array $wheres = [], array $defaults = []): ExtractedEndpointData
     {
         $route = new Route(['GET'], $uri, [
             'uses' => ParticleController::class.'@show',
@@ -71,6 +84,10 @@ class ParticleUrlParameterStrategyTest extends TestCase
 
         foreach ($wheres as $parameter => $pattern) {
             $route->where($parameter, $pattern);
+        }
+
+        foreach ($defaults as $key => $value) {
+            $route->defaults($key, $value);
         }
 
         return ExtractedEndpointData::fromRoute($route);
@@ -120,6 +137,91 @@ class ParticleUrlParameterStrategyTest extends TestCase
         $this->assertSame('integer', $parameters['seller']['type']);
         $this->assertSame(1, $parameters['seller']['example']);
         $this->assertSame('The ID of the seller.', $parameters['seller']['description']);
+    }
+
+    public function test_a_relative_parent_uses_its_model_even_when_the_uri_segment_has_a_different_resource_key(): void
+    {
+        app(ParticleResourceRegistry::class)->register(new ParticleResource(
+            key: 'market-sellers',
+            backing: UrlFixtureSeller::class,
+            singularLabel: 'Seller',
+            routeKey: 'slug',
+        ));
+
+        $parameters = $this->strategy()($this->endpoint(
+            'beam/market/sellers/{seller}/extensions/{id}',
+            stamped: false,
+            defaults: [
+                ParticleController::RELATIVE => 'seller',
+                ParticleController::RELATIVE_MODEL => UrlFixtureSeller::class,
+            ],
+        ));
+
+        $this->assertSame('integer', $parameters['seller']['type']);
+        $this->assertSame(1, $parameters['seller']['example']);
+        $this->assertSame('The ID of the seller.', $parameters['seller']['description']);
+    }
+
+    public function test_a_relative_market_seller_uses_its_slug_route_key(): void
+    {
+        app(ParticleResourceRegistry::class)->register(new ParticleResource(
+            key: 'market-sellers',
+            backing: Seller::class,
+            singularLabel: 'Seller',
+            routeKey: 'slug',
+        ));
+
+        $parameters = $this->strategy()($this->endpoint(
+            'beam/market/sellers/{seller}/extensions/{id}',
+            stamped: false,
+            defaults: [
+                ParticleController::RELATIVE => 'seller',
+                ParticleController::RELATIVE_MODEL => Seller::class,
+            ],
+        ));
+
+        $this->assertSame('string', $parameters['seller']['type']);
+        $this->assertSame('seller', $parameters['seller']['example']);
+        $this->assertSame('The slug of the seller.', $parameters['seller']['description']);
+    }
+
+    public function test_a_relative_model_without_a_resource_gets_a_model_derived_description(): void
+    {
+        $parameters = $this->strategy()($this->endpoint(
+            'beam/market/sellers/{seller}/extensions/{id}',
+            stamped: false,
+            defaults: [
+                ParticleController::RELATIVE => 'seller',
+                ParticleController::RELATIVE_MODEL => Seller::class,
+            ],
+        ));
+
+        $this->assertSame('string', $parameters['seller']['type']);
+        $this->assertSame('seller', $parameters['seller']['example']);
+        $this->assertSame('The slug of the seller.', $parameters['seller']['description']);
+    }
+
+    public function test_a_segment_resource_for_the_relative_model_keeps_its_declared_route_key(): void
+    {
+        app(ParticleResourceRegistry::class)->register(new ParticleResource(
+            key: 'fragments',
+            backing: UrlFixtureCatalog::class,
+            singularLabel: 'Fragment',
+            routeKey: 'slug',
+        ));
+
+        $parameters = $this->strategy()($this->endpoint(
+            'fragments/{fragment}/media',
+            stamped: false,
+            defaults: [
+                ParticleController::RELATIVE => 'fragment',
+                ParticleController::RELATIVE_MODEL => UrlFixtureCatalog::class,
+            ],
+        ));
+
+        $this->assertSame('string', $parameters['fragment']['type']);
+        $this->assertSame('fragment', $parameters['fragment']['example']);
+        $this->assertSame('The slug of the fragment.', $parameters['fragment']['description']);
     }
 
     public function test_a_declared_route_key_wins_over_the_primary_key(): void

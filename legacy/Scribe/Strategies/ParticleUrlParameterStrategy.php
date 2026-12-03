@@ -6,6 +6,7 @@ use BackedEnum;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Str;
 use Knuckles\Camel\Extraction\ExtractedEndpointData;
 use Knuckles\Scribe\Extracting\Strategies\Strategy;
@@ -37,35 +38,35 @@ use Splicewire\Beam\Routing\RouteMetadataReader;
  * `where` constraint, which turns a uuid pattern into `CdbAAddd-fdCB-Fcfd-EdfB-eBBAabbBCdaE`: a
  * string that LOOKS like a uuid, is not one, and defeats "Try it" precisely because it is plausible.
  *
- * ## Three rungs, declaration first
+ * ## Four rungs, declaration first
  *
  * Ticket 17's group chain shape, for the same reason: one signal does not cover the surface, and a
  * guess that DEFERS to a declaration is honest scaffolding (ticket 24) — the sin is a guess that
  * overwrites one.
  *
- *  1. **The stamp.** The route's `_particle` / `_particle_op_resource` default names the resource it
+ *  1. **The relative parent.** When the parameter matches the route's `RELATIVE` default, its
+ *     `RELATIVE_MODEL` declares the bound model. Laravel's `Router::model()` binding uses that
+ *     model's `getRouteKeyName()` (registered by `ParticleMounter::claimBinding()`), so it is the
+ *     correct source for the parent key shape. If the preceding segment already resolves to a
+ *     resource for that same model, keep the resource's existing output instead.
+ *  2. **The stamp.** The route's `_particle` / `_particle_op_resource` default names the resource it
  *     serves, and {@see ParticleController::subjectId()} resolves that resource's subject from the
  *     `{id}` parameter BY NAME. So on a stamped route, `{id}` is the subject — under a standalone
  *     mount and a relative one alike — and nothing else about the URI needs reading.
- *  2. **The segment.** Any other parameter is named by the segment in front of it (`{fragment}` in
+ *  3. **The segment.** Any other parameter is named by the segment in front of it (`{fragment}` in
  *     `/fragments/{fragment}/media`), which is Scribe's own heuristic pointed at the particle
  *     registry instead of `App\Models\*`. It fires only on an exact registry key, so a miss is silent.
- *  3. **The constraint.** A `where` pattern that spells a uuid is itself a declaration — the one the
+ *  4. **The constraint.** A `where` pattern that spells a uuid is itself a declaration — the one the
  *     `regexify` path currently mangles. Read for what it says; any other pattern defers untouched.
- *
- * Rung 1 covers 20 of this host's 160 documented path parameters, rung 2 another 65, rung 3 another
- * 18. Building rung 1 alone — as the ticket chartered — would have left 45 of the 51 mangled examples
- * exactly as they are, which is what the measurement was for.
  *
  * ## Which column a parameter actually resolves against
  *
- * {@see ParticleResource::$routeKey}, falling back to the model's primary key — NOT
- * `getRouteKeyName()`. That is the ticket's own instruction inverted, and the running code is why:
- * `findParticle()` branches on the DECLARED `routeKey` and otherwise calls `findOrFail($id)`, which
- * is the primary key. A particle mount never consults `getRouteKeyName()`, so documenting it would
- * publish an identifier the endpoint does not accept — the map's recurring disease (54, 23) rather
- * than a fix for it. The two agree on all 28 of this host's resources today, so this is a choice of
- * AUTHORITY, not of value; it starts mattering the moment ticket 19's slug lands.
+ * A relative parent binding uses the model's `getRouteKeyName()`: `ParticleMounter::claimBinding()`
+ * registers it with Laravel's `Router::model()` (`src/Particle/Mount/ParticleMounter.php:116`), whose
+ * binding contract resolves through that route key. For a particle resource's own `{id}`, keep the
+ * separate rule: its declared {@see ParticleResource::$routeKey}, falling back to the model's
+ * primary key. A segment-matched resource for the same relative model keeps that existing resource
+ * rule and output.
  *
  * Examples are DERIVED FROM THE KEY, never generated: a fresh uuid per run would churn the artifact
  * on every `scribe:generate` and make a docs diff unreadable. Same resource, same example, forever.
@@ -134,6 +135,14 @@ class ParticleUrlParameterStrategy extends Strategy
         foreach ($matches[1] as $match) {
             $name = rtrim($match, '?');
 
+            $segmentResource = $this->resource($this->segmentBefore($endpointData->uri, $name));
+            $relativeParent = $this->relativeParent($route, $name, $segmentResource);
+            if ($relativeParent !== null) {
+                $parameters[$name] = $relativeParent;
+
+                continue;
+            }
+
             foreach ($endpointData->method?->getParameters() ?? [] as $parameter) {
                 $type = $parameter->getType();
                 if ($parameter->getName() === $name && $type instanceof ReflectionNamedType
@@ -145,9 +154,9 @@ class ParticleUrlParameterStrategy extends Strategy
                 }
             }
 
-            // Rung 1 — the subject of a stamped route, then rung 2 — the segment in front.
+            // Rung 2 — the subject of a stamped route, then rung 3 — the segment in front.
             $resource = ($name === ParticleController::SUBJECT ? $this->resource($stamped) : null)
-                ?? $this->resource($this->segmentBefore($endpointData->uri, $name));
+                ?? $segmentResource;
 
             if ($resource !== null) {
                 $parameters[$name] = $this->fromResource($resource);
@@ -251,6 +260,75 @@ class ParticleUrlParameterStrategy extends Strategy
     }
 
     /**
+     * A relative mount's parent binding is declared by RELATIVE_MODEL, not by the URI segment. The
+     * model determines the Laravel route key and its shape; a registered resource contributes the
+     * reader-facing description when one declares that model.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function relativeParent(Route $route, string $parameter, ?ParticleResource $segmentResource): ?array
+    {
+        $binding = $route->defaults[ParticleController::RELATIVE] ?? null;
+        $class = $route->defaults[ParticleController::RELATIVE_MODEL] ?? null;
+
+        if ($binding !== $parameter || ! is_string($class) || ! class_exists($class)) {
+            return null;
+        }
+
+        // Preserve the segment rung when it already identifies this model. Relative model metadata
+        // supplies the missing resource only when the URI segment does not resolve to its resource.
+        if ($segmentResource?->modelClass() === $class) {
+            return null;
+        }
+
+        $model = new $class;
+        if (! $model instanceof Model) {
+            return null;
+        }
+
+        $resource = $this->resourceForModel($class);
+        $column = $model->getRouteKeyName();
+        $kind = $this->modelKind($model, $column);
+        $parameters = [
+            'type' => $kind === 'integer' ? 'integer' : 'string',
+            'example' => $resource !== null
+                ? $this->example($kind, $resource)
+                : $this->exampleForModel($kind, $class),
+        ];
+
+        $subject = $resource === null ? $this->modelSubject($class) : $this->subject($resource);
+        $parameters['description'] = sprintf('The %s of the %s.', $this->noun($kind), $subject);
+
+        return $parameters;
+    }
+
+    protected function resourceForModel(string $class): ?ParticleResource
+    {
+        foreach (app(ParticleResourceRegistry::class)->all() as $resource) {
+            if ($resource->modelClass() === $class) {
+                return $resource;
+            }
+        }
+
+        return null;
+    }
+
+    protected function exampleForModel(string $kind, string $class): mixed
+    {
+        return match ($kind) {
+            'integer' => 1,
+            'uuid' => $this->uuid($class),
+            'ulid' => $this->ulid($class),
+            default => Str::slug($this->modelSubject($class)),
+        };
+    }
+
+    protected function modelSubject(string $class): string
+    {
+        return Str::lower(Str::headline(Str::singular(class_basename($class))));
+    }
+
+    /**
      * @return array<string, mixed>
      */
     protected function fromResource(ParticleResource $resource): array
@@ -299,7 +377,16 @@ class ParticleUrlParameterStrategy extends Strategy
      */
     protected function kind(ParticleResource $resource, ?Model $model, string $column): string
     {
-        if ($model !== null && $resource->routeKey === null && $model->getKeyName() === $column) {
+        if ($resource->routeKey === null) {
+            return $this->modelKind($model, $column);
+        }
+
+        return $this->namedKind($column);
+    }
+
+    protected function modelKind(?Model $model, string $column): string
+    {
+        if ($model !== null && $model->getKeyName() === $column) {
             if ($model->getKeyType() === 'int' || $model->getKeyType() === 'integer') {
                 return 'integer';
             }
@@ -315,6 +402,11 @@ class ParticleUrlParameterStrategy extends Strategy
             }
         }
 
+        return $this->namedKind($column);
+    }
+
+    protected function namedKind(string $column): string
+    {
         return match (true) {
             Str::contains($column, 'uuid', ignoreCase: true) => 'uuid',
             Str::contains($column, 'ulid', ignoreCase: true) => 'ulid',
