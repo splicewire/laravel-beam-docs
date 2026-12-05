@@ -84,7 +84,6 @@ class ParticleTitleStrategyTest extends TestCase
             backing: TitleFixtureModel::class,
             label: $label,
             data: $data,
-            frame: false,
             singularLabel: $singularLabel,
         ));
     }
